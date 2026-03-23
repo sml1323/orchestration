@@ -1,0 +1,56 @@
+runId: demo-run
+workspace: ..
+providers:
+  codex:
+    binary: codex
+    startup_delay: 1.5
+  gemini:
+    binary: gemini
+    startup_delay: 1.5
+verifyCommands:
+  - "test -f {output_file}"
+  - "grep -q 'Demo output' {output_file}"
+workflow:
+  - id: create-task
+    kind: llm
+    provider: codex
+    promptFile: workflow/mvp-create-task.md
+    artifactContract:
+      requiredFiles:
+        - task-plan.md
+  - id: implement
+    kind: llm
+    provider: codex
+    promptFile: workflow/mvp-implement-task.md
+    artifactContract:
+      requiredFiles:
+        - implementation-summary.md
+  - id: review
+    kind: llm
+    provider: gemini
+    promptFile: workflow/mvp-review-task.md
+    artifactContract:
+      requiredFiles:
+        - review.md
+  - id: verify
+    kind: command
+    artifactContract:
+      requiredFiles:
+        - verify-result.json
+tasks:
+  - taskId: task-1
+    title: Create the first demo output note
+    sourceDocs:
+      - README.md
+      - reference/conversation-summary.md
+    worktreeBranch: feat/task-1
+    inputs:
+      output_file: examples/demo-target/output/task-1.md
+  - taskId: task-2
+    title: Create the second demo output note
+    sourceDocs:
+      - README.md
+      - reference/technical-analysis-report.md
+    worktreeBranch: feat/task-2
+    inputs:
+      output_file: examples/demo-target/output/task-2.md

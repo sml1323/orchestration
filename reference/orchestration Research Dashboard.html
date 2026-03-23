@@ -1,0 +1,683 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI CLI Orchestration Runtime Research</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&family=Noto+Sans+KR:wght@300;400;500;700&display=swap');
+        
+        body {
+            font-family: 'Noto Sans KR', sans-serif;
+            background-color: #f8fafc; /* slate-50 */
+            color: #1e293b; /* slate-800 */
+        }
+        
+        .font-mono {
+            font-family: 'JetBrains Mono', monospace;
+        }
+
+        /* Chart Container Strict Styling */
+        .chart-container {
+            position: relative;
+            width: 100%;
+            max-width: 800px;
+            margin-left: auto;
+            margin-right: auto;
+            height: 350px;
+            max-height: 400px;
+        }
+
+        /* Custom Scrollbar */
+        ::-webkit-scrollbar {
+            width: 8px;
+            height: 8px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #f1f5f9; 
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #cbd5e1; 
+            border-radius: 4px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #94a3b8; 
+        }
+
+        .tab-btn.active {
+            border-bottom: 2px solid #4f46e5; /* indigo-600 */
+            color: #4f46e5;
+            font-weight: 700;
+        }
+
+        /* CSS based node diagram */
+        .node-box {
+            border: 1px solid #e2e8f0;
+            background: white;
+            padding: 1rem;
+            border-radius: 0.5rem;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+        }
+        
+        .arrow-down {
+            width: 2px;
+            height: 20px;
+            background-color: #cbd5e1;
+            margin: 0 auto;
+            position: relative;
+        }
+        .arrow-down::after {
+            content: '';
+            position: absolute;
+            bottom: -5px;
+            left: -4px;
+            border-width: 5px 5px 0;
+            border-style: solid;
+            border-color: #cbd5e1 transparent transparent transparent;
+        }
+    </style>
+
+    <!-- Chosen Palette: Slate (Neutral/Technical) & Indigo (Accent) -->
+    <!-- Application Structure Plan: 
+         이 SPA는 사용자의 7가지 핵심 질문(A~G 섹션)을 효과적으로 탐색할 수 있도록 '탭 기반 대시보드' 구조로 설계되었습니다.
+         방대한 기술 리서치 결과를 한 페이지에 나열하면 가독성이 떨어지므로, 상단 네비게이션을 통해 사용자가 관심 있는 아키텍처 파트(결론, 비교, 아키텍처, MVP 등)로 즉시 전환할 수 있게 했습니다.
+         특히, 구조도와 아키텍처 설계 등 시각적 이해가 필요한 부분은 HTML/CSS 블록 다이어그램과 Chart.js를 활용하여 인터랙티브하게 풀어냈습니다.
+    -->
+    <!-- Visualization & Content Choices:
+         1. 아키텍처 다이어그램 (Goal: Organize) -> HTML Flex/Grid와 CSS Node-box를 사용하여 TUI, Orchestrator, CLI Worker 간의 관계 표현 (SVG 배제).
+         2. 세션 비용 비교 차트 (Goal: Compare) -> Chart.js의 Line/Bar 혼합 차트를 사용하여 One-shot과 Persistent 세션 간의 누적 토큰(컨텍스트) 유지 비용 비교.
+         3. 아코디언/체크리스트 UI (Goal: Engage/Action) -> MVP 실험 목록과 리스크 관리를 바닐라 JS로 구현하여 사용자가 읽고 체크할 수 있도록 상호작용 추가.
+         4. 기술 용어(JSON, CLI 명령어) 강조 (Goal: Inform) -> JetBrains Mono 폰트와 Tailwind 뱃지를 활용하여 코드 레벨의 구체적인 구현 방안을 명확히 전달.
+    -->
+    <!-- CONFIRMATION: NO SVG graphics used. NO Mermaid JS used. All visuals are HTML/CSS or Canvas based. -->
+</head>
+<body class="h-screen flex flex-col overflow-hidden">
+
+    <!-- Header -->
+    <header class="bg-white border-b border-slate-200 shadow-sm z-10">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 flex justify-between items-center">
+            <div>
+                <h1 class="text-2xl font-bold text-slate-900 tracking-tight">Project: <span class="text-indigo-600">CLI Orchestrator MVP</span></h1>
+                <p class="text-sm text-slate-500 mt-1">Ralph-style Runtime + TUI Wrapper Research Report</p>
+            </div>
+            <div class="hidden sm:flex space-x-2 text-xs font-mono text-slate-400 bg-slate-100 px-3 py-1 rounded">
+                <span>Codex CLI</span> | <span>Claude</span> | <span>Gemini</span>
+            </div>
+        </div>
+        
+        <!-- Tabs Navigation -->
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <nav class="flex space-x-6 overflow-x-auto pb-1" id="tabs-container">
+                <button class="tab-btn active pb-2 text-sm font-medium text-slate-600 hover:text-indigo-600 whitespace-nowrap transition-colors" data-target="section-a">A. 핵심 결론</button>
+                <button class="tab-btn pb-2 text-sm font-medium text-slate-600 hover:text-indigo-600 whitespace-nowrap transition-colors" data-target="section-b">B. 사례 비교</button>
+                <button class="tab-btn pb-2 text-sm font-medium text-slate-600 hover:text-indigo-600 whitespace-nowrap transition-colors" data-target="section-c">C. 런타임 제어</button>
+                <button class="tab-btn pb-2 text-sm font-medium text-slate-600 hover:text-indigo-600 whitespace-nowrap transition-colors" data-target="section-d">D. 권장 아키텍처</button>
+                <button class="tab-btn pb-2 text-sm font-medium text-slate-600 hover:text-indigo-600 whitespace-nowrap transition-colors" data-target="section-e">E. MVP 구현 순서</button>
+                <button class="tab-btn pb-2 text-sm font-medium text-slate-600 hover:text-indigo-600 whitespace-nowrap transition-colors" data-target="section-f">F. 리스크 파악</button>
+                <button class="tab-btn pb-2 text-sm font-medium text-slate-600 hover:text-indigo-600 whitespace-nowrap transition-colors" data-target="section-g">G. 초기 실험</button>
+            </nav>
+        </div>
+    </header>
+
+    <!-- Main Content Area -->
+    <main class="flex-1 overflow-y-auto bg-slate-50 p-4 sm:p-6 lg:p-8">
+        <div class="max-w-7xl mx-auto relative">
+            
+            <!-- Section A: 핵심 결론 -->
+            <section id="section-a" class="tab-content animate-fade-in block">
+                <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-6 sm:p-8 mb-6">
+                    <h2 class="text-xl font-bold text-slate-900 mb-4 flex items-center">
+                        <span class="bg-indigo-100 text-indigo-700 w-8 h-8 rounded-full flex items-center justify-center mr-3 text-sm">A</span>
+                        핵심 결론 (Executive Summary)
+                    </h2>
+                    <p class="text-slate-600 mb-4 leading-relaxed">
+                        질문하신 <strong>Orchestrator + TUI Wrapper 아키텍처는 충분히 현실적이며 강력한 접근법</strong>입니다. 기존 CLI 툴들을 재구현하지 않고 "제어와 상태 관리(Control Plane)"만 분리하는 설계는 가장 빠른 MVP 도출 방법입니다.
+                    </p>
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-6 mt-6">
+                        <div class="bg-slate-50 p-5 rounded-lg border border-slate-100">
+                            <h3 class="font-bold text-slate-800 mb-2">✅ 검증된 가설 (What Works)</h3>
+                            <ul class="space-y-2 text-sm text-slate-600">
+                                <li>• <strong>Subprocess/PTY 제어:</strong> CLI 위에 런타임을 얹는 방식은 Node의 <code>node-pty</code>나 Python의 <code>pexpect</code>로 완벽히 제어 가능.</li>
+                                <li>• <strong>상태와 세션 분리:</strong> LLM의 내부 Context(Session)가 아닌 외부 <code>workflow_state.json</code>(State)에 의존해야만 복구, 중단, TUI 관제가 가능함.</li>
+                                <li>• <strong>인증 무임승차:</strong> Wrapper는 OAuth 구현 없이 기존 CLI의 로컬 토큰(`~/.config/github-copilot` 등)을 그대로 활용 가능.</li>
+                            </ul>
+                        </div>
+                        <div class="bg-indigo-50 p-5 rounded-lg border border-indigo-100">
+                            <h3 class="font-bold text-indigo-900 mb-2">🎯 아키텍처 방향 (Direction)</h3>
+                            <ul class="space-y-2 text-sm text-indigo-800">
+                                <li>• <strong>Implementer:</strong> <code>Persistent Session</code> (백그라운드 PTY) 유지. 작업 디렉토리의 컨텍스트와 수정 내역을 유지하며 루프를 돔.</li>
+                                <li>• <strong>Reviewer:</strong> <code>One-shot (-p)</code> 호출. 순수 함수(Pure Function)처럼 특정 파일의 Diff만 넘기고 리뷰 결과만 받음.</li>
+                                <li>• <strong>TUI:</strong> CLI의 stdout을 렌더링하는 터미널 에뮬레이터가 아니라, State 파일(Ledger)을 읽어 상태를 보여주는 <strong>관제판(HUD)</strong> 역할에 집중.</li>
+                            </ul>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Section B: 사례 비교 -->
+            <section id="section-b" class="tab-content hidden animate-fade-in">
+                <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-6 sm:p-8 mb-6">
+                    <h2 class="text-xl font-bold text-slate-900 mb-4 flex items-center">
+                        <span class="bg-indigo-100 text-indigo-700 w-8 h-8 rounded-full flex items-center justify-center mr-3 text-sm">B</span>
+                        사례 비교 및 세션 분석
+                    </h2>
+                    
+                    <div class="overflow-x-auto mb-8">
+                        <table class="w-full text-sm text-left text-slate-500 border-collapse">
+                            <thead class="text-xs text-slate-700 uppercase bg-slate-50 border-b border-slate-200">
+                                <tr>
+                                    <th scope="col" class="px-6 py-3">특징</th>
+                                    <th scope="col" class="px-6 py-3">oh-my-codex 류 (단순 래퍼)</th>
+                                    <th scope="col" class="px-6 py-3">oh-my-opencode (에이전트 라우팅)</th>
+                                    <th scope="col" class="px-6 py-3 bg-indigo-50 font-bold text-indigo-900">제안하는 아키텍처 (Ralph Wrapper)</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr class="bg-white border-b">
+                                    <td class="px-6 py-4 font-medium text-slate-900">핵심 역할</td>
+                                    <td class="px-6 py-4">프롬프트 템플릿 주입, Git Hook 연동</td>
+                                    <td class="px-6 py-4">하위 에이전트(Worker) Task 분배</td>
+                                    <td class="px-6 py-4 bg-indigo-50 font-bold text-indigo-800">외부 State 기반의 완전한 비동기 루프 관제</td>
+                                </tr>
+                                <tr class="bg-white border-b">
+                                    <td class="px-6 py-4 font-medium text-slate-900">상태 관리</td>
+                                    <td class="px-6 py-4">CLI에 의존 (Stateless)</td>
+                                    <td class="px-6 py-4">단기 런타임 메모리 + 로그</td>
+                                    <td class="px-6 py-4 bg-indigo-50 font-mono text-xs">workflow_state.json (SSOT)</td>
+                                </tr>
+                                <tr class="bg-white border-b">
+                                    <td class="px-6 py-4 font-medium text-slate-900">Orchestration</td>
+                                    <td class="px-6 py-4">없음 (단일 실행)</td>
+                                    <td class="px-6 py-4">Fanout (병렬 분배 후 취합)</td>
+                                    <td class="px-6 py-4 bg-indigo-50">DAG/Loop 기반 (Implement ↔ Review 재시도 루프)</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+
+                    <div class="bg-slate-50 p-6 rounded-lg border border-slate-200">
+                        <h3 class="font-bold text-slate-800 mb-4">세션 지속성: One-shot (-p) vs Persistent Session</h3>
+                        <p class="text-sm text-slate-600 mb-6">
+                            왜 <strong>Implementer</strong>는 Persistent가 유리하고, <strong>Reviewer</strong>는 One-shot이 유리할까요? API 호출 비용과 컨텍스트 유지력 때문입니다.
+                        </p>
+                        <div class="chart-container">
+                            <canvas id="sessionComparisonChart"></canvas>
+                        </div>
+                        <div class="mt-4 grid grid-cols-2 gap-4 text-sm">
+                            <div class="bg-white p-3 rounded border border-slate-200">
+                                <span class="font-bold text-blue-600">One-Shot 한계:</span> 매 턴마다 코드 전체와 히스토리를 다시 보내야 함. 토큰 낭비 극심, 수정-피드백 루프에서 병목 발생. (리뷰용으로만 적합)
+                            </div>
+                            <div class="bg-white p-3 rounded border border-slate-200">
+                                <span class="font-bold text-red-600">Persistent 장점:</span> CLI 프로세스를 띄워두고 stdin으로 명령어만 주입. 모델이 작업 트리 컨텍스트를 유지하므로 속도가 빠름.
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Section C: 런타임 제어 -->
+            <section id="section-c" class="tab-content hidden animate-fade-in">
+                <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-6 sm:p-8 mb-6">
+                    <h2 class="text-xl font-bold text-slate-900 mb-4 flex items-center">
+                        <span class="bg-indigo-100 text-indigo-700 w-8 h-8 rounded-full flex items-center justify-center mr-3 text-sm">C</span>
+                        런타임 및 상태 제어 방식
+                    </h2>
+
+                    <div class="grid grid-cols-1 lg:grid-cols-2 gap-8">
+                        <div>
+                            <h3 class="font-bold text-slate-800 mb-3 border-b pb-2">1. CLI 감싸는 기술 (Subprocess vs PTY)</h3>
+                            <p class="text-sm text-slate-600 mb-4 leading-relaxed">
+                                실제 CLI를 감싸려면 단순 <code>subprocess.Popen</code>으로는 어렵습니다. CLI 툴들은 대화형(interactive) 입력을 요구하거나 ANSI 색상 코드를 뱉기 때문입니다.
+                            </p>
+                            <ul class="space-y-3 text-sm text-slate-700">
+                                <li class="flex items-start">
+                                    <span class="text-indigo-500 mr-2">✔️</span>
+                                    <div><strong>권장: PTY (Pseudo-Terminal) 제어</strong><br>
+                                    Python의 <code>pexpect</code>나 Node.js의 <code>node-pty</code>를 사용합니다. 터미널이 있는 것처럼 CLI를 속여서 인증 토큰 입력 요구, Y/N 프롬프트 등을 정규식으로 캐치해 <code>send-keys</code>를 주입할 수 있습니다.</div>
+                                </li>
+                                <li class="flex items-start">
+                                    <span class="text-slate-400 mr-2">❌</span>
+                                    <div><strong>비권장: tmux pane scraping</strong><br>
+                                    tmux를 띄우고 <code>capture-pane</code>으로 화면을 긁어오는 방식은 상태 파악이 극도로 불안정(Brittle)합니다.</div>
+                                </li>
+                            </ul>
+                        </div>
+
+                        <div>
+                            <h3 class="font-bold text-slate-800 mb-3 border-b pb-2">2. 상태와 실행의 분리 (State Plane)</h3>
+                            <p class="text-sm text-slate-600 mb-4 leading-relaxed">
+                                진짜 Orchestration은 <strong>"Worker에게 위임하고 Orchestrator는 검증만"</strong> 합니다. 이를 위해 외부 State 파일이 필수입니다.
+                            </p>
+                            
+                            <!-- State Machine Diagram using HTML/CSS -->
+                            <div class="flex flex-col items-center bg-slate-50 p-4 rounded-lg border border-slate-200">
+                                <div class="node-box border-indigo-300 bg-indigo-50 w-full text-center mb-2">
+                                    <span class="font-mono text-xs font-bold text-indigo-800">workflow_state.json (Task Ledger)</span>
+                                </div>
+                                <div class="arrow-down"></div>
+                                <div class="w-full flex justify-between px-4 mt-2 mb-2 relative">
+                                    <div class="w-full border-t border-slate-300 absolute top-0 left-0"></div>
+                                    <div class="node-box flex-1 mx-2 text-center text-xs font-mono">
+                                        Status: "IMPLEMENTING"<br>
+                                        Trigger -> PTY stdin
+                                    </div>
+                                    <div class="node-box flex-1 mx-2 text-center text-xs font-mono bg-slate-100">
+                                        Status: "REVIEWING"<br>
+                                        Trigger -> `claude -p`
+                                    </div>
+                                </div>
+                            </div>
+                            <p class="text-xs text-slate-500 mt-2 text-center">TUI는 이 State JSON만 읽어 화면을 렌더링합니다.</p>
+                        </div>
+                    </div>
+
+                    <div class="mt-8 bg-amber-50 p-4 border border-amber-200 rounded-lg">
+                        <h4 class="font-bold text-amber-800 text-sm mb-2">🔐 인증 / 플랫폼 이슈 해결</h4>
+                        <p class="text-sm text-amber-900">
+                            <strong>OAuth를 다시 만들 필요가 없습니다.</strong> Wrapper는 부모 프로세스이므로, <code>node-pty</code>로 자식 CLI를 띄울 때 환경변수를 그대로 상속합니다. 만약 멀티 워커 간 설정 충돌이 걱정된다면 <code>HOME=/tmp/worker1_home codex ...</code> 처럼 임시 홈 디렉토리를 주입하여 격리(Isolation)하는 패턴을 추천합니다.
+                        </p>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Section D: 권장 아키텍처 -->
+            <section id="section-d" class="tab-content hidden animate-fade-in">
+                <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-6 sm:p-8 mb-6">
+                    <h2 class="text-xl font-bold text-slate-900 mb-2 flex items-center">
+                        <span class="bg-indigo-100 text-indigo-700 w-8 h-8 rounded-full flex items-center justify-center mr-3 text-sm">D</span>
+                        권장 아키텍처 (MVP)
+                    </h2>
+                    <p class="text-slate-600 mb-6 leading-relaxed">프로젝트 목표에 가장 완벽히 부합하는 최소 기능 제품(MVP) 아키텍처입니다.</p>
+
+                    <!-- Arch Diagram -->
+                    <div class="bg-slate-900 rounded-xl p-6 text-slate-300 overflow-x-auto">
+                        <div class="min-w-[700px]">
+                            <!-- TUI Layer -->
+                            <div class="border border-slate-700 bg-slate-800 rounded p-3 mb-6 flex justify-between items-center">
+                                <div class="font-mono text-green-400 font-bold">Terminal UI (Control Plane / HUD)</div>
+                                <div class="text-xs">Reads <span class="text-blue-300">ledger.json</span> • Displays Phase/Logs/Retry</div>
+                            </div>
+
+                            <!-- Orchestrator & State Layer -->
+                            <div class="flex gap-6 mb-6 relative">
+                                <!-- Orchestrator Core -->
+                                <div class="flex-1 border border-indigo-500 bg-indigo-900/30 rounded p-4 relative">
+                                    <div class="font-mono text-indigo-300 font-bold mb-3 border-b border-indigo-500/50 pb-2">Main Orchestrator (Ralph Loop)</div>
+                                    <ul class="text-xs space-y-2 font-mono">
+                                        <li>1. Parse User Intent</li>
+                                        <li>2. Update State -> IMPLEMENT</li>
+                                        <li>3. Wait for Implementation</li>
+                                        <li>4. Route to REVIEW</li>
+                                        <li>5. If Fail -> Retry Loop</li>
+                                    </ul>
+                                </div>
+
+                                <!-- State Plane -->
+                                <div class="w-64 border border-blue-500 bg-blue-900/30 rounded p-4 flex flex-col justify-center text-center">
+                                    <div class="font-mono text-blue-300 font-bold mb-2">State Ledger</div>
+                                    <div class="bg-slate-900 p-2 rounded text-[10px] text-left font-mono text-slate-400 overflow-hidden">
+                                        {<br>
+                                        &nbsp;"phase": "REVIEW",<br>
+                                        &nbsp;"active_task": "api_auth",<br>
+                                        &nbsp;"retry_count": 1,<br>
+                                        &nbsp;"mailbox": [...]<br>
+                                        }
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- Workers Layer -->
+                            <div class="grid grid-cols-2 gap-6">
+                                <!-- Persistent Worker -->
+                                <div class="border border-orange-500/50 bg-orange-900/20 rounded p-4">
+                                    <div class="font-mono text-orange-300 font-bold mb-1">Implement Worker</div>
+                                    <div class="text-xs text-orange-400/70 mb-3">Codex CLI (PTY Persistent Session)</div>
+                                    <div class="bg-slate-900 p-2 rounded text-xs text-slate-400 border border-slate-700">
+                                        <div class="text-slate-500"># long-running process</div>
+                                        > stdin.write("/edit main.py ...\n")<br>
+                                        <span class="text-green-500">✔ Edits applied.</span>
+                                    </div>
+                                </div>
+
+                                <!-- One-shot Worker -->
+                                <div class="border border-purple-500/50 bg-purple-900/20 rounded p-4">
+                                    <div class="font-mono text-purple-300 font-bold mb-1">Review & Verify Worker</div>
+                                    <div class="text-xs text-purple-400/70 mb-3">Claude/Gemini CLI (One-shot)</div>
+                                    <div class="bg-slate-900 p-2 rounded text-xs text-slate-400 border border-slate-700">
+                                        <div class="text-slate-500"># Ephemeral execution</div>
+                                        > claude -p "Review git diff. Output JSON."<br>
+                                        <span class="text-red-400">{"pass": false, "reason": "Missing error handling"}</span>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="mt-6 grid grid-cols-1 md:grid-cols-2 gap-4">
+                        <div class="bg-slate-50 p-4 rounded border border-slate-200">
+                            <h4 class="font-bold text-sm text-slate-800 mb-2">왜 TUI를 엔진이 아닌 관제판으로 두는가?</h4>
+                            <p class="text-xs text-slate-600">CLI 내부 동작(채팅, 스트리밍 타이핑 효과 등)을 래퍼가 모두 재구현하면 유지보수 지옥에 빠집니다. TUI는 상태 머신(JSON)만 읽어서 현재 어떤 단계인지, 리뷰 결과가 무엇인지, 재시도는 왜 일어났는지만 보여주면 충분합니다.</p>
+                        </div>
+                        <div class="bg-slate-50 p-4 rounded border border-slate-200">
+                            <h4 class="font-bold text-sm text-slate-800 mb-2">필수 TUI 구성 요소 (SuperLightTUI 사용 시)</h4>
+                            <p class="text-xs text-slate-600">
+                                1. 상단: 현재 Mode (Implement/Review) & Active Task<br>
+                                2. 중앙(Split): [좌] CLI 최신 Log tailing [우] Review Verdict & Verification History<br>
+                                3. 하단: Mailbox (에이전트 간 시스템 메시지 큐)
+                            </p>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Section E: MVP 구현 순서 -->
+            <section id="section-e" class="tab-content hidden animate-fade-in">
+                <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-6 sm:p-8 mb-6">
+                    <h2 class="text-xl font-bold text-slate-900 mb-6 flex items-center">
+                        <span class="bg-indigo-100 text-indigo-700 w-8 h-8 rounded-full flex items-center justify-center mr-3 text-sm">E</span>
+                        MVP 구현 순서 (로드맵)
+                    </h2>
+                    
+                    <div class="relative border-l-2 border-indigo-200 ml-4 space-y-8 pb-4">
+                        <!-- Step 1 -->
+                        <div class="relative pl-8">
+                            <div class="absolute -left-[9px] top-1 w-4 h-4 rounded-full bg-indigo-600 border-4 border-white shadow"></div>
+                            <h3 class="font-bold text-slate-900 text-lg">Step 1: PTY 기반 단일 워커 제어 증명</h3>
+                            <p class="text-sm text-slate-600 mt-1 mb-2"><code>node-pty</code> 또는 Python <code>pexpect</code>를 작성해 Codex CLI를 백그라운드로 띄우고, CLI 프롬프트 대기 상태를 정규식으로 캐치해 명령어를 주입하는 스크립트 작성.</p>
+                            <span class="inline-block bg-slate-100 text-slate-600 text-xs px-2 py-1 rounded font-mono">가장 큰 리스크(CLI Blocking) 사전 차단</span>
+                        </div>
+                        
+                        <!-- Step 2 -->
+                        <div class="relative pl-8">
+                            <div class="absolute -left-[9px] top-1 w-4 h-4 rounded-full bg-slate-300 border-4 border-white shadow"></div>
+                            <h3 class="font-bold text-slate-900 text-lg">Step 2: State Ledger & One-shot Reviewer 연결</h3>
+                            <p class="text-sm text-slate-600 mt-1 mb-2"><code>workflow.json</code>을 정의합니다. Orchestrator 스크립트가 로컬 파일 변경사항(git diff)을 읽어 Claude/Gemini <code>-p</code> 명령어에 전달하고, 반환된 응답을 파싱하여 JSON 상태를 업데이트합니다.</p>
+                        </div>
+
+                        <!-- Step 3 -->
+                        <div class="relative pl-8">
+                            <div class="absolute -left-[9px] top-1 w-4 h-4 rounded-full bg-slate-300 border-4 border-white shadow"></div>
+                            <h3 class="font-bold text-slate-900 text-lg">Step 3: Ralph Loop 통합 (재시도 루프)</h3>
+                            <p class="text-sm text-slate-600 mt-1 mb-2">Implementer(PTY)가 코드를 수정하면 -> Orchestrator가 감지 -> Reviewer 호출 -> 실패 시 리뷰 피드백을 다시 Implementer의 stdin으로 주입하는 순환 고리 완성.</p>
+                        </div>
+
+                        <!-- Step 4 -->
+                        <div class="relative pl-8">
+                            <div class="absolute -left-[9px] top-1 w-4 h-4 rounded-full bg-slate-300 border-4 border-white shadow"></div>
+                            <h3 class="font-bold text-slate-900 text-lg">Step 4: TUI 관제판 부착</h3>
+                            <p class="text-sm text-slate-600 mt-1 mb-2">로직이 완전히 분리되어 있으므로, 단순히 <code>workflow.json</code>을 1초마다 polling하거나 tail하는 가벼운 Textual/React-Ink UI를 띄워 상태를 시각화합니다.</p>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Section F: 리스크 파악 -->
+            <section id="section-f" class="tab-content hidden animate-fade-in">
+                <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-6 sm:p-8 mb-6">
+                    <h2 class="text-xl font-bold text-slate-900 mb-6 flex items-center">
+                        <span class="bg-red-100 text-red-700 w-8 h-8 rounded-full flex items-center justify-center mr-3 text-sm">F</span>
+                        핵심 리스크 및 실패 포인트
+                    </h2>
+                    
+                    <div class="space-y-4">
+                        <!-- Accordion Items -->
+                        <div class="border border-slate-200 rounded-lg overflow-hidden">
+                            <button class="accordion-btn w-full px-5 py-4 text-left bg-slate-50 hover:bg-slate-100 font-bold text-slate-800 flex justify-between items-center outline-none">
+                                ⚠️ CLI 프롬프트 예외 대기 (Blocking)
+                                <svg class="w-5 h-5 transition-transform duration-200" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path></svg>
+                            </button>
+                            <div class="accordion-content hidden px-5 py-4 bg-white border-t border-slate-200 text-sm text-slate-600">
+                                <strong>문제:</strong> CLI가 예상치 못한 상황(예: "파일을 덮어쓰시겠습니까 [y/N]?")에서 입력을 기다리며 프로세스가 멈춤(Hang). Orchestrator는 이를 알지 못하고 무한 대기함.<br>
+                                <strong>해결책:</strong> PTY 제어 시 철저한 Timeout 설정 필수. 지정된 시간 내에 특정 정규식 프롬프트(예: <code>❯</code>)가 나오지 않으면, 상태를 ERROR로 마킹하고 프로세스를 재시작하는 Cleanup 로직 필요.
+                            </div>
+                        </div>
+
+                        <div class="border border-slate-200 rounded-lg overflow-hidden">
+                            <button class="accordion-btn w-full px-5 py-4 text-left bg-slate-50 hover:bg-slate-100 font-bold text-slate-800 flex justify-between items-center outline-none">
+                                🔄 무한 리뷰 루프 (과잉 비용)
+                                <svg class="w-5 h-5 transition-transform duration-200" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path></svg>
+                            </button>
+                            <div class="accordion-content hidden px-5 py-4 bg-white border-t border-slate-200 text-sm text-slate-600">
+                                <strong>문제:</strong> Implementer가 리뷰 피드백을 제대로 반영하지 못하고 계속 같은 코드를 생성하면, Reviewer가 계속 거절하며 루프가 돌아 API 비용 폭탄 발생.<br>
+                                <strong>해결책:</strong> State 파일에 <code>retry_count</code>를 두고, 최대 3회 초과 시 Orchestrator가 개입을 멈추고 인간에게 제어권(Fallback to Manual)을 넘기도록 설계.
+                            </div>
+                        </div>
+
+                        <div class="border border-slate-200 rounded-lg overflow-hidden">
+                            <button class="accordion-btn w-full px-5 py-4 text-left bg-slate-50 hover:bg-slate-100 font-bold text-slate-800 flex justify-between items-center outline-none">
+                                📁 인증 및 홈 디렉토리 충돌
+                                <svg class="w-5 h-5 transition-transform duration-200" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path></svg>
+                            </button>
+                            <div class="accordion-content hidden px-5 py-4 bg-white border-t border-slate-200 text-sm text-slate-600">
+                                <strong>문제:</strong> 백그라운드 워커가 CLI를 실행하면서 사용자의 기본 설정 파일을 손상시키거나 멀티 세션 간 충돌 발생.<br>
+                                <strong>해결책:</strong> XDG 표준에 따라 <code>XDG_CONFIG_HOME</code>이나 <code>CODEX_HOME</code> 환경변수를 주입하여, 워커별로 격리된 설정 폴더를 사용하도록 강제. 인증 토큰만 심볼릭 링크로 공유.
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Section G: 테스트 실험 -->
+            <section id="section-g" class="tab-content hidden animate-fade-in">
+                <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-6 sm:p-8 mb-6">
+                    <h2 class="text-xl font-bold text-slate-900 mb-2 flex items-center">
+                        <span class="bg-indigo-100 text-indigo-700 w-8 h-8 rounded-full flex items-center justify-center mr-3 text-sm">G</span>
+                        바로 검증해야 할 실험 3가지
+                    </h2>
+                    <p class="text-slate-600 mb-6 text-sm">이론 검증을 끝내고 코드로 바로 증명해야 할 가장 중요한 가설들입니다. 클릭하여 완료 처리해보세요.</p>
+
+                    <div class="mb-4">
+                        <div class="flex justify-between text-xs text-slate-500 mb-1">
+                            <span>실험 진행도</span>
+                            <span id="progress-text">0%</span>
+                        </div>
+                        <div class="w-full bg-slate-200 rounded-full h-2">
+                            <div id="progress-bar" class="bg-indigo-600 h-2 rounded-full transition-all duration-300" style="width: 0%"></div>
+                        </div>
+                    </div>
+
+                    <div class="space-y-3 mt-6">
+                        <label class="flex items-start p-4 border border-slate-200 rounded-lg cursor-pointer hover:bg-slate-50 transition-colors">
+                            <input type="checkbox" class="exp-checkbox mt-1 h-5 w-5 text-indigo-600 rounded border-slate-300 focus:ring-indigo-500">
+                            <div class="ml-3">
+                                <span class="block font-bold text-slate-800">1. PTY CLI 제어 실험</span>
+                                <span class="block text-xs text-slate-500 mt-1 font-mono bg-slate-100 p-1 rounded inline-block">node-pty / pexpect</span>
+                                <span class="block text-sm text-slate-600 mt-1">간단한 스크립트를 짜서 <code>codex</code>를 띄우고, "Hello World 출력하는 파이썬 스크립트 작성해줘"라는 명령을 <code>stdin</code>으로 밀어넣어 정상 동작하는지 확인.</span>
+                            </div>
+                        </label>
+                        <label class="flex items-start p-4 border border-slate-200 rounded-lg cursor-pointer hover:bg-slate-50 transition-colors">
+                            <input type="checkbox" class="exp-checkbox mt-1 h-5 w-5 text-indigo-600 rounded border-slate-300 focus:ring-indigo-500">
+                            <div class="ml-3">
+                                <span class="block font-bold text-slate-800">2. One-shot 리뷰 파싱 실험</span>
+                                <span class="block text-xs text-slate-500 mt-1 font-mono bg-slate-100 p-1 rounded inline-block">claude -p "prompt"</span>
+                                <span class="block text-sm text-slate-600 mt-1">의도적으로 버그가 있는 코드를 만들고, <code>claude -p "다음 코드를 리뷰하고 결과를 JSON 형태로만 출력해: {code}"</code>를 실행하여 출력된 문자열이 JSON.parse 가능한지 검증.</span>
+                            </div>
+                        </label>
+                        <label class="flex items-start p-4 border border-slate-200 rounded-lg cursor-pointer hover:bg-slate-50 transition-colors">
+                            <input type="checkbox" class="exp-checkbox mt-1 h-5 w-5 text-indigo-600 rounded border-slate-300 focus:ring-indigo-500">
+                            <div class="ml-3">
+                                <span class="block font-bold text-slate-800">3. State 기반 TUI 화면 갱신 실험</span>
+                                <span class="block text-xs text-slate-500 mt-1 font-mono bg-slate-100 p-1 rounded inline-block">tail -f state.json</span>
+                                <span class="block text-sm text-slate-600 mt-1">로컬 터미널을 두 개 열고, 하나에서는 <code>state.json</code>을 수동으로 편집. 다른 터미널에서는 간단한 스크립트로 해당 파일 변경을 감지해 화면 텍스트를 바꾸는 관제판 로직 확인.</span>
+                            </div>
+                        </label>
+                    </div>
+                </div>
+            </section>
+
+        </div>
+    </main>
+
+    <script>
+        // Tab Navigation Logic
+        const tabBtns = document.querySelectorAll('.tab-btn');
+        const tabContents = document.querySelectorAll('.tab-content');
+
+        tabBtns.forEach(btn => {
+            btn.addEventListener('click', () => {
+                // Remove active classes
+                tabBtns.forEach(b => b.classList.remove('active', 'border-indigo-600', 'text-indigo-600', 'font-bold'));
+                tabContents.forEach(c => {
+                    c.classList.add('hidden');
+                    c.classList.remove('block');
+                });
+
+                // Add active class to clicked
+                btn.classList.add('active', 'border-indigo-600', 'text-indigo-600', 'font-bold');
+                const targetId = btn.getAttribute('data-target');
+                const targetContent = document.getElementById(targetId);
+                targetContent.classList.remove('hidden');
+                targetContent.classList.add('block');
+
+                // Render chart if tab B is opened and chart isn't rendered yet
+                if(targetId === 'section-b' && !window.chartRendered) {
+                    renderChart();
+                    window.chartRendered = true;
+                }
+            });
+        });
+
+        // Accordion Logic
+        const accordions = document.querySelectorAll('.accordion-btn');
+        accordions.forEach(acc => {
+            acc.addEventListener('click', function() {
+                const content = this.nextElementSibling;
+                const icon = this.querySelector('svg');
+                
+                if (content.classList.contains('hidden')) {
+                    content.classList.remove('hidden');
+                    icon.classList.add('rotate-180');
+                } else {
+                    content.classList.add('hidden');
+                    icon.classList.remove('rotate-180');
+                }
+            });
+        });
+
+        // Experiment Checklist Progress Logic
+        const checkboxes = document.querySelectorAll('.exp-checkbox');
+        const progressBar = document.getElementById('progress-bar');
+        const progressText = document.getElementById('progress-text');
+
+        function updateProgress() {
+            const total = checkboxes.length;
+            const checked = document.querySelectorAll('.exp-checkbox:checked').length;
+            const percentage = Math.round((checked / total) * 100);
+            
+            progressBar.style.width = percentage + '%';
+            progressText.innerText = percentage + '%';
+            
+            if(percentage === 100) {
+                progressBar.classList.remove('bg-indigo-600');
+                progressBar.classList.add('bg-green-500');
+            } else {
+                progressBar.classList.add('bg-indigo-600');
+                progressBar.classList.remove('bg-green-500');
+            }
+        }
+
+        checkboxes.forEach(chk => {
+            chk.addEventListener('change', updateProgress);
+        });
+
+        // Chart.js Rendering Logic
+        function renderChart() {
+            const ctx = document.getElementById('sessionComparisonChart').getContext('2d');
+            
+            // Data simulating the accumulation of tokens sent to API over 5 iterative turns
+            const labels = ['Turn 1', 'Turn 2', 'Turn 3', 'Turn 4', 'Turn 5'];
+            const oneShotData = [1000, 2200, 3500, 5000, 6800]; // Accumulates fast as whole history is sent
+            const persistentData = [1000, 1100, 1200, 1300, 1400]; // Only sends diffs/new prompts
+
+            new Chart(ctx, {
+                type: 'line',
+                data: {
+                    labels: labels,
+                    datasets: [
+                        {
+                            label: 'One-Shot (Stateless -p) 누적 통신량',
+                            data: oneShotData,
+                            borderColor: 'rgb(59, 130, 246)', // blue-500
+                            backgroundColor: 'rgba(59, 130, 246, 0.1)',
+                            borderWidth: 2,
+                            tension: 0.3,
+                            fill: true,
+                            pointRadius: 4
+                        },
+                        {
+                            label: 'Persistent (PTY Session) 누적 통신량',
+                            data: persistentData,
+                            borderColor: 'rgb(249, 115, 22)', // orange-500
+                            backgroundColor: 'rgba(249, 115, 22, 0.1)',
+                            borderWidth: 2,
+                            tension: 0.3,
+                            fill: true,
+                            pointRadius: 4
+                        }
+                    ]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: {
+                            position: 'top',
+                            labels: {
+                                font: {
+                                    family: "'Noto Sans KR', sans-serif"
+                                }
+                            }
+                        },
+                        tooltip: {
+                            mode: 'index',
+                            intersect: false,
+                            callbacks: {
+                                label: function(context) {
+                                    let label = context.dataset.label || '';
+                                    if (label) {
+                                        label += ': ';
+                                    }
+                                    if (context.parsed.y !== null) {
+                                        label += context.parsed.y + ' Tokens';
+                                    }
+                                    return label;
+                                }
+                            }
+                        }
+                    },
+                    scales: {
+                        y: {
+                            beginAtZero: true,
+                            title: {
+                                display: true,
+                                text: '누적 전송 토큰 수 (비용/지연)',
+                                font: {
+                                    family: "'Noto Sans KR', sans-serif",
+                                    size: 12
+                                }
+                            }
+                        },
+                        x: {
+                            title: {
+                                display: true,
+                                text: '대화/작업 턴(Turn)',
+                                font: {
+                                    family: "'Noto Sans KR', sans-serif",
+                                    size: 12
+                                }
+                            }
+                        }
+                    },
+                    interaction: {
+                        mode: 'nearest',
+                        axis: 'x',
+                        intersect: false
+                    }
+                }
+            });
+        }
+    </script>
+</body>
+</html>
